@@ -1,201 +1,256 @@
-# AGENTS.md
+# CLAUDE.md
 
-This file provides guidance to AI coding agents (Claude, Codex, and other LLM tools) when working with code in this repository.
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## Project Overview
 
-This is **OHIF** v3  (Open Health Imaging Foundation) - a medical imaging viewer. It's an extensible web imaging platform.
+This is **OHIF v3** (Open Health Imaging Foundation) — a zero-footprint, extensible medical imaging viewer. It's a monorepo managed by **Lerna + Yarn Workspaces**, with Webpack 5 Module Federation for dynamic extension loading.
+
 ## Development Commands
 
-### Main Development
+### Setup
 ```bash
-# Start development server for all packages
-yarn dev
+yarn install --frozen-lockfile   # Restore dependencies (always use --frozen-lockfile)
+yarn config set workspaces-experimental true
 ```
+
+### Running the App
+```bash
+yarn dev                          # Default dev experience (webpack dev server)
+yarn dev:fast                     # Experimental fast dev mode using rsbuild
+yarn dev:orthanc                  # Dev with Orthanc PACS backend proxy
+yarn dev:orthanc:no:cache         # Orthanc dev without webpack cache
+yarn dev:dcm4chee                 # Dev with dcm4chee backend
+yarn dev:static                   # Dev with static file serving
+```
+
+Config is selected via the `APP_CONFIG` env var, which loads a file from `platform/app/public/config/` (e.g., `config/default.js`, `config/e2e.js`, `config/google.js`).
 
 ### Building
 ```bash
-# Build all packages for production
-yarn build
-
-# Build specific packages
-cd platform/app && yarn build    # Main viewer app
+yarn build                        # Production build for PWA Viewer
+yarn build:dev                    # Development build
+yarn build:ci                     # CI build (Netlify config)
+yarn build:demo                   # Demo build with Rollbar
+cd platform/app && yarn build     # Build just the viewer app
 ```
 
-## Architecture Overview
+### Testing
+
+#### Unit Tests (Jest)
+```bash
+yarn test:unit                    # Run all unit tests with coverage
+yarn test:unit:ci                 # CI mode: --runInBand, collect coverage
+yarn test-watch                   # Watch mode with coverage
+
+# Run a single test or package's tests
+cd platform/core && yarn test:unit          # Run core package tests
+jest --testNamePattern="my test name"       # Run tests matching a pattern
+jest path/to/test.test.ts                   # Run a specific test file
+```
+
+Unit tests live in `src/**/__tests__/` directories within each package. Test config: root `jest.config.js` references per-package `jest.config.js` files via the `projects` field. Config base is at `jest.config.base.js` (jsdom environment, babel-jest transform).
+
+#### E2E Tests (Playwright)
+```bash
+yarn test:e2e                      # Run all Playwright tests headless
+yarn test:e2e:ui                   # Run with Playwright UI mode
+yarn test:e2e:headed               # Run headed (visible browser)
+yarn test:e2e:debug                # Run with Playwright debugger
+yarn test:e2e:serve                # Start the E2E test server
+yarn test:e2e:dist                 # Run E2E against production build
+yarn test:e2e:update               # Update screenshots for changed tests
+```
+
+E2E tests are in the root `tests/` directory. Config is `playwright.config.ts` — runs against `http://localhost:3335`, uses `data-cy` as the test ID attribute, Chromium only. The web server auto-starts with `APP_CONFIG=config/e2e.js`.
+
+### Linting & Formatting
+```bash
+# Prettier is run via pre-commit hooks (husky + lint-staged)
+# Format staged files manually:
+npx prettier --write "src/**/*.{js,json,css}"
+```
+
+### Other Useful Commands
+```bash
+yarn cli                          # Run the OHIF CLI tool
+yarn clean                        # Clean all package build outputs
+yarn clean:deep                   # Clean including node_modules
+yarn see-changed                  # List packages changed since last release (lerna)
+yarn release                      # Run lerna version + publish
+```
+
+### Cornerstone3D Local Development
+```bash
+yarn cs3d:install                 # Install CS3D dependencies in libs/@cornerstonejs
+yarn cs3d:build                   # Build CS3D ESM
+yarn cs3d:watch                   # Watch-build CS3D ESM
+yarn cs3d:link                    # Symlink local CS3D into OHIF node_modules
+yarn cs3d:unlink                  # Remove symlinks
+```
+
+## Architecture
 
 ### Monorepo Structure
-- **`platform/`** - Core OHIF infrastructure
-  - `app/` - Main viewer application (`@ohif/viewer`)
-  - `core/` - Core services and utilities
-  - `ui-next/` - Modern UI component library
-- **`extensions/`** - Modular functionality plugins
-- **`modes/`** - Application workflow configurations
+```
+├── extensions/           # Modular functionality plugins (each self-contained)
+├── modes/                # Workflow configurations (layout, panels, tools per use-case)
+├── platform/
+│   ├── app/              # Main viewer app (@ohif/viewer) — the shell that wires everything
+│   ├── core/             # Business logic, services, data sources (@ohif/core)
+│   ├── ui/               # Legacy React component library (@ohif/ui)
+│   ├── ui-next/          # Modern UI components with TailwindCSS (@ohif/ui-next)
+│   ├── i18n/             # Internationalization support
+│   ├── cli/              # CLI tooling
+│   └── docs/             # Documentation
+├── tests/                # Playwright E2E tests
+├── addOns/               # External add-on packages
+└── libs/                 # Local library development (Cornerstone3D)
+```
 
-### Key Extension Architecture
+### App Bootstrap Flow (appInit.js)
 
-**Extension System**: Each extension exports modules (viewports, tools, panels, commands) that the app dynamically loads. Extensions are self-contained with their own webpack builds.
+`platform/app/src/appInit.js` is the central bootstrap:
 
+1. Creates `CommandsManager`, `ServicesManager`, `HotkeysManager`
+2. Registers all core services (Measurement, DisplaySet, Toolbar, ViewportGrid, HangingProtocol, etc.)
+3. Loads extensions via `pluginImports.js` (auto-generated at build time from `pluginConfig.json`)
+4. Registers extensions with the ExtensionManager
+5. Loads modes, calling each mode's `modeFactory` if present
+6. Returns `{ appConfig, commandsManager, extensionManager, servicesManager, hotkeysManager }`
 
-**Core Extensions:**
-- `cornerstone/` - Medical image rendering engine
-- `cornerstone-dicom-pmp/` - DICOM PMP support
-- `cornerstone-dicom-seg/` - DICOM Segmentation support
-- `cornerstone-dicom-sr/` - DICOM SR support
-- `dicom-pdf/` - DICOM PDF support
-- `dicom-video/` - DICOM Video support
-- `measurement-tracking/` - Measurement tracking support
-- `default/` - Standard OHIF functionality
+### Configuration System
 
-### Service-Oriented Design (PUB-SUB)
+Runtime configuration is selected at build/dev time:
+- `APP_CONFIG` env var points to a file in `platform/app/public/config/` (e.g., `config/default.js`)
+- Config files define: data sources, extensions to load, modes to load, router basename, customization, hotkeys, etc.
+- `loadDynamicConfig.js` handles runtime config merging
+- `pluginConfig.json` in `platform/app/` declares which extensions and modes are available, along with their versions and whether they're loaded by default
 
-The app uses a Services Manager pattern with these core services:
-- **Display Set Service**: Manages image series organization
-- **Measurement Service**: Handles annotations and measurements
-- **Hanging Protocol Service**: Controls image layout and display rules
-- **UI Service**: Manages panels, modals, and notifications
-- **Segmentation Service**: AI/ML powered image segmentation, loading segmentations, etc.
-- **Viewport Grid Service**: Manages viewport layout and display rules
-- **Viewport Display Set History Service**: Manages viewport display set history
-- **Viewport Dialog Service**: Manages viewport dialogs
-- **Notification Service**: Manages notifications
-- **Modal Service**: Manages modals
-- **Dialog Service**: Manages dialogs, more general not just viewport dialogs
-- **Customization Service**: Manages customization of the app
-- **Toolbar Service**: Manages the toolbar, viewport action corners, tool states
-- **User Authentication Service**: Manages user authentication, but used only for injecting tokens in dicomweb requests in our context
-- **Panel Service**: Manages side panels
-- **Cornerstone Viewport Service**: Manages the cornerstone viewport, rendering engines, presentation states, more tightly coupled to cornerstone than the other services
-- **Tool Group Service**: Manages tool groups, creating and managing tool groups, etc.
-- **Sync Group Service**: Manages sync groups, syncing zooming, panning, scrolling, etc.
-- **Cornerstone Cache Service**: Manages the cornerstone cache, caching images, etc.
+### Extension System
 
-Most of the services utilize a pub sub architecture and extend the pub sub service interace at `pubSubServiceInterface.ts`
+Extensions are self-contained packages that export modules:
+- `getViewportModule` — Custom viewport rendering
+- `getToolbarModule` — Toolbar buttons and configuration
+- `getPanelModule` — Side panel components
+- `getCommandsModule` — Named commands for the CommandsManager
+- `getSopClassHandlerModule` — DICOM SOP Class handling
+- `getHangingProtocolModule` — Hanging protocol rules
+- `getDataSourcesModule` — Data source implementations
+- `getLayoutTemplateModule` — Layout templates
+- `getContextModule` — Context-specific behavior
+
+Each extension must export an `id` (from `id.js`) and an `index.tsx` entry point.
+
+### Mode System
+
+Modes define the complete UI layout and tool configuration for a specific clinical workflow (longitudinal reading, microscopy, segmentation, TMTV, etc.). A mode specifies:
+- **layoutTemplate** — The viewport grid layout
+- **hangingProtocols** — Which hanging protocols to apply
+- **tools** — Which tools appear in the toolbar
+- **panels** — Which side panels are available
+- **extensions** — Which extensions to activate
+
+Modes are defined in `modes/<name>/src/index.ts` and export `{ id, modeFactory }`.
+
+### Service-Oriented Architecture (PUB-SUB)
+
+All core services use a pub-sub pattern extending `pubSubServiceInterface.ts`. Services are registered in `appInit.js` and accessible via `servicesManager.services`. Key services:
+
+| Service | Purpose |
+|---------|---------|
+| DisplaySetService | Organizes image series into display sets |
+| MeasurementService | Handles annotations and measurements |
+| HangingProtocolService | Controls image layout and display rules |
+| ToolbarService | Manages toolbar buttons, tool states, viewport action corners |
+| ViewportGridService | Manages viewport layout (splits, active viewport) |
+| SegmentationService | AI/ML segmentation loading and rendering |
+| CornerstoneViewportService | Cornerstone rendering engine and presentation states |
+| ToolGroupService | Creates and manages tool groups |
+| SyncGroupService | Synchronizes zoom, pan, scroll across viewports |
+| CustomizationService | Customizes app behavior via configuration |
+| PanelService | Manages side panels |
+| UserAuthenticationService | Injects tokens into DICOMweb requests |
+| CornerstoneCacheService | Manages the Cornerstone image cache |
 
 ### Commands Manager
 
-The Commands Manager tracks named commands (or functions) that are scoped to
-a context. When we attempt to run a command with a given name, we look for it
-in our active contexts, in the order specified.
-If found, we run the command, passing in any application
-or call specific data specified in the command's definition.
-
-You can call `commandsManager.runCommand` to run a command.
+Tracks named commands scoped to a context. Commands are looked up across active contexts in priority order. Call `commandsManager.runCommand(commandName, data)` to execute.
 
 ### Extension Manager
 
-Aggregates and exposes extension modules throughout the OHIF application, manages data sources, and provides a centralized registry for accessing extension functionality.
+Aggregates extension modules, manages data sources, and provides a centralized registry. Created in `appInit.js` with references to commandsManager, servicesManager, and appConfig.
 
-### Build System
+### Import Alias Convention
 
-**Yarn Workspaces**: Optimized monorepo builds with dependency caching
-**Webpack 5**: Module federation for dynamic extension loading
-**Plugin Import System**: Extensions auto-register via `writePluginImportsFile.js`
+The rsbuild config defines these aliases (available in `platform/app/src`):
+```
+@            → platform/app/src
+@components  → platform/app/src/components
+@hooks       → platform/app/src/hooks
+@routes      → platform/app/src/routes
+@state       → platform/app/src/state
+```
 
-### Key Technologies
+## Key Technologies
 
-- **React 18 + TypeScript**: UI framework
-- **Cornerstone.js**: Medical image rendering
-- **DICOM**: Medical imaging standard support
-- **ONNX Runtime**: AI model inference (SAM segmentation models)
-- **Zustand**: State management
-- **TailwindCSS**: Styling system
+- **React 18 + TypeScript** — UI framework
+- **Cornerstone.js** (v3) — Medical image rendering engine
+- **Webpack 5** — Module Federation for dynamic extension loading
+- **Rsbuild** — Experimental fast dev mode alternative to Webpack
+- **Zustand** — State management
+- **TailwindCSS** — Utility-first styling
+- **DICOMweb** — Web-based DICOM image retrieval protocol
+- **dcmjs** — DICOM parsing and serialization
+- **ONNX Runtime** — AI model inference (SAM segmentation models)
+- **Playwright** — End-to-end testing
+- **Jest** — Unit testing
+- **Lerna** — Monorepo orchestration
 
 ## Development Patterns
 
+### Never modify core architecture
+Implement solutions via extensions and modes. Only modify platform/core or platform/app as a last resort when there's an architectural constraint.
+
+### Always prioritize pub-sub over useEffect
+```ts
+useEffect(() => {
+  const subscriptions = [
+    cornerstoneViewportService.subscribe(EVENTS.VIEWPORT_DATA_CHANGED, handleViewportDataChanged),
+    syncGroupService.subscribe(EVENTS.VIEWPORT_REMOVED, onHotKeyRemoval),
+    syncGroupService.subscribe(EVENTS.VIEWPORT_ADDED, onHotKeyAddition),
+  ];
+  return () => { subscriptions.forEach(({ unsubscribe }) => unsubscribe()); };
+}, []);
+```
+
 ### Adding New Tools
 1. Create tool class in `extensions/cornerstone/src/tools/`
-2. Register in tool module's `toolNames.ts`
+2. Register in the tool module's `toolNames.ts`
 3. Add to toolbar via `getToolbarModule.tsx`
-4. Add measurement mapping if needed in `measurementServiceMappings/`
+4. Add measurement mapping in `measurementServiceMappings/` if needed
 
 ### Creating Extensions
-Extensions must export:
-- `id.js` - Unique extension identifier
-- `index.tsx` - Extension registration
-- Module functions (`getToolbarModule`, `getViewportModule`, etc.)
+Must export: `id.js` (unique identifier) + `index.tsx` (registration). Module functions follow the pattern `get<ModuleName>Module`.
 
-### Viewport Customization
-Custom viewports extend base Cornerstone viewport:
-- Override render methods for custom overlays
-- Implement measurement tracking
-- Add viewport-specific tools and interactions
-
-### Service Integration
-Register services in extension's `servicesManager.registerService` and access via:
-```javascript
-const { MeasurementService } = servicesManager.services;
-```
-
-### Creating stores
-To create a store, you can make one in your extension's `stores/` directory, and you can follow the example of an existing store such as `useLutPresentationStore.ts` or `useSynchronizersStore.ts`.
-
-### Creating hooks
-To create a hook, you can make one in your extension's `hooks/` directory, and you can follow the example of an existing hook such as `usePatientInfo.tsx`.
-
-### Creating providers
-To create a provider, you can make one in your extension's `providers/` or `contexts/` directory, and you can follow the example of an existing provider such as `ViewportGridProvider.tsx`.
-
-### Adding new icons
-To add a new icon, you can add it to the `icons/` directory, then register the icon using `import { addIcon } from '@ohif/extension-default/src/utils'`
-
-### Creating synchronizers
-You can create custom synchronizers and place them in the `synchronizers/` directory, you can follow the example of `frameViewSynchronizer.ts`
-
-### Utilites
-Any new utilites should be placed in the `utils/` directory, and you can follow the example of `formatPN.ts`
-
-### Commands
-Commands are created in the commandsModule of the extension, for example the cornerstone extension has `commandsModule.tsx`, sometimes its also named `getCommandsModule.tsx.`
+### Creating Stores, Hooks, Providers, Synchronizers
+- **Stores** → `extensions/<name>/stores/` (Zustand, follow `useLutPresentationStore.ts`)
+- **Hooks** → `extensions/<name>/hooks/` (follow `usePatientInfo.tsx`)
+- **Providers** → `extensions/<name>/providers/` or `contexts/` (follow `ViewportGridProvider.tsx`)
+- **Synchronizers** → `extensions/<name>/synchronizers/` (follow `frameViewSynchronizer.ts`)
+- **Icons** → add to `icons/` dir, register with `import { addIcon } from '@ohif/extension-default/src/utils'`
 
 ### Overriding OHIF Components
+Create a replacement component in your extension's `components/` directory, then use it in your mode's layout instead of the original ui-next component.
 
-To override an OHIF component, you can create a new component in your extension's `components/` directory, then import it instead of the original ui-next component.
+### Mode Layout
+The `layoutTemplate` in a mode is a function returning a layout object. See `modes/longitudinal/src/index.ts` for the reference example.
 
-### Mode layout
+## DICOM & Medical Imaging
 
-The layoutTemplate is a function that returns a layout object, you can follow the example of `longitudinal/src/index.ts`. This would be helpful when you need to override a component as you can know where to look for the original component.
-
-### Pub Sub
-Always prioritrize pub sub, by calling a services subscribe over useEffects as it's more reliable, for example
-
-```ts
-  useEffect(() => {
-    const subscriptions = [
-      cornerstoneViewportService.subscribe(EVENTS.VIEWPORT_DATA_CHANGED, handleViewportDataChanged),
-      syncGroupService.subscribe(EVENTS.VIEWPORT_REMOVED, onHotKeyRemoval),
-      syncGroupService.subscribe(EVENTS.VIEWPORT_ADDED, onHotKeyAddition),
-    ];
-
-    return () => {
-      subscriptions.forEach(({ unsubscribe }) => unsubscribe());
-    };
-  }, []);
-```
-
-### Never modify core architecture
-Do not modify the core and always find a way to implement the solution via the extensions and modes, only modify core as a last resort if all other fail or there's an architectural constraint.
-
-## Configuration
-
-### Plugin Configuration
-Extensions are auto-discovered via `pluginConfig.json` and dynamically imported during build.
-
-## Medical Imaging Specifics
-
-### DICOM Support
-- Multi-format: CT, MRI, X-Ray, Mammography, Ultrasound
-- SOP Class handlers for specialized DICOM types (RT, SEG, SR)
+- Multi-format support: CT, MRI, X-Ray, Mammography, Ultrasound, PET, Microscopy, Video, PDF, ECG
+- SOP Class handlers for specialized DICOM types (RT Struct, SEG, SR, PMAP, Dynamic Volume)
 - DICOMweb protocol for web-based image retrieval
-
-### Hanging Protocols
-Define how images are arranged and displayed:
-- Located in `hps/` directories
-- JSON configuration with viewport rules
-- Support for priors comparison and multi-monitor layouts
-
-### Measurement Tools
-- Cornerstone Tools integration for annotations
-- Bidirectional measurements, polylines, annotations
-- Export capabilities (DICOM SR, CSV reports)
-- AI-assisted measurements via ONNX models
+- Hanging Protocols define image arrangement and display (JSON config in `hps/` directories)
+- Measurement tools: bidirectional, polyline, annotations, Cobb angle, etc.
+- Export: DICOM SR, CSV reports

@@ -25,6 +25,7 @@
     "build:viewer:ci": "yarn run version:update && cross-env NODE_ENV=production PUBLIC_URL=/ APP_CONFIG=config/netlify.js QUICK_BUILD=false yarn run build",
     "build:viewer:qa": "cross-env NODE_ENV=production APP_CONFIG=config/google.js yarn run build",
     "build:viewer:demo": "cross-env NODE_ENV=production APP_CONFIG=config/demo.js HTML_TEMPLATE=rollbar.html QUICK_BUILD=false yarn run build",
+    "build:viewer:cloud": "cross-env NODE_ENV=production PUBLIC_URL=./ APP_CONFIG=config/cloud.js yarn run build",
     "build": "node --max_old_space_size=8096 ./../../node_modules/webpack/bin/webpack.js --progress --config .webpack/webpack.pwa.js",
     "clean": "shx rm -rf dist",
     "clean:deep": "yarn run clean && shx rm -rf node_modules",
@@ -120,7 +121,6 @@
     "shx": "0.3.4",
     "tailwindcss": "3.2.4",
     "terser-webpack-plugin": "5.3.14",
-    "webpack-dev-server": "5.2.2",
-    "workbox-webpack-plugin": "6.6.1"
+    "webpack-dev-server": "5.2.2"
   }
 }
