@@ -53,6 +53,9 @@
     },
     {
       "packageName": "@ohif/extension-ultrasound-pleura-bline"
+    },
+    {
+      "packageName": "@mehedimi/extension-spine-label"
     }
   ],
   "modes": [
@@ -84,6 +87,9 @@
     },
     {
       "packageName": "@ohif/mode-ultrasound-pleura-bline"
+    },
+    {
+      "packageName": "@mehedimi/mode-spine-label"
     }
   ],
   "public": [
