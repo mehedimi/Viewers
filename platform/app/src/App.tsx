@@ -1,10 +1,9 @@
 // External
 
 import React, { useEffect, useState } from 'react';
-import PropTypes from 'prop-types';
 import i18n from '@ohif/i18n';
 import { I18nextProvider } from 'react-i18next';
-import { BrowserRouter, type BrowserRouterProps } from 'react-router-dom';
+import { BrowserRouter } from 'react-router-dom';
 
 import Compose from './routes/Mode/Compose';
 import {
@@ -13,7 +12,7 @@ import {
   HotkeysManager,
   ServiceProvidersManager,
   SystemContextProvider,
-  ViewportRefsProvider,
+  ViewportElementsProvider,
 } from '@ohif/core';
 import {
   ThemeWrapper as ThemeWrapperNext,
@@ -33,6 +32,7 @@ import {
 import { AppConfigProvider } from '@state';
 import createRoutes from './routes';
 import appInit from './appInit.js';
+import { surfaceRuntimeExtensionFailures } from './runtimeExtensionLoader';
 import OpenIdConnectRoutes from './utils/OpenIdConnectRoutes';
 import './App.css';
 
@@ -42,10 +42,15 @@ let commandsManager: CommandsManager,
   serviceProvidersManager: ServiceProvidersManager,
   hotkeysManager: HotkeysManager;
 
-const routerFutureFlags: BrowserRouterProps['future'] = {
-  v7_startTransition: true,
-  v7_relativeSplatPath: true,
-};
+/**
+ * The device's maximum 3D texture size, or undefined when WebGL2 is
+ * unavailable. A device capability, so it is read once rather than per render.
+ */
+function getMax3DTextureSize() {
+  const canvas = document.createElement('canvas');
+  const gl = canvas.getContext('webgl2');
+  return gl ? gl.getParameter(gl.MAX_3D_TEXTURE_SIZE) : undefined;
+}
 
 function App({
   config = {
@@ -71,35 +76,44 @@ function App({
   const [init, setInit] = useState(null);
   useEffect(() => {
     const run = async () => {
-      appInit(config, defaultExtensions, defaultModes).then(setInit).catch(console.error);
+      appInit(config, defaultExtensions, defaultModes)
+        .then(initialised => {
+          // Published as named exports, so they must be set before the render
+          // that mounts children - some of them read these during their own
+          // render. Assigning here rather than in App's render body keeps that
+          // ordering while leaving render free of side effects.
+          commandsManager = initialised.commandsManager;
+          extensionManager = initialised.extensionManager;
+          servicesManager = initialised.servicesManager;
+          serviceProvidersManager = initialised.serviceProvidersManager;
+          hotkeysManager = initialised.hotkeysManager;
+
+          initialised.appConfig.max3DTextureSize = getMax3DTextureSize();
+
+          setInit(initialised);
+        })
+        .catch(console.error);
     };
 
     run();
   }, []);
 
+  // Drain the runtime-extension audit queue once the providers have mounted.
+  // React fires effects child-first, so NotificationProvider has already bound
+  // the real show() implementation by the time this runs.
+  useEffect(() => {
+    if (!init) {
+      return;
+    }
+    surfaceRuntimeExtensionFailures(init.servicesManager.services.uiNotificationService);
+  }, [init]);
+
   if (!init) {
     return null;
   }
 
-  // Set above for named export
-  commandsManager = init.commandsManager;
-  extensionManager = init.extensionManager;
-  servicesManager = init.servicesManager;
-  serviceProvidersManager = init.serviceProvidersManager;
-  hotkeysManager = init.hotkeysManager;
-
-  // Set appConfig
   const appConfigState = init.appConfig;
   const { routerBasename, modes, dataSources, oidc, showStudyList } = appConfigState;
-
-  // get the maximum 3D texture size
-  const canvas = document.createElement('canvas');
-  const gl = canvas.getContext('webgl2');
-
-  if (gl) {
-    const max3DTextureSize = gl.getParameter(gl.MAX_3D_TEXTURE_SIZE);
-    appConfigState.max3DTextureSize = max3DTextureSize;
-  }
 
   const {
     uiDialogService,
@@ -117,7 +131,7 @@ function App({
     [I18nextProvider, { i18n }],
     [ThemeWrapperNext],
     [SystemContextProvider, { commandsManager, extensionManager, hotkeysManager, servicesManager }],
-    [ViewportRefsProvider],
+    [ViewportElementsProvider],
     [ViewportGridProvider, { service: viewportGridService }],
     [ViewportDialogProvider, { service: uiViewportDialogService }],
     [CineProvider, { service: cineService }],
@@ -171,10 +185,7 @@ function App({
 
   return (
     <CombinedProviders>
-      <BrowserRouter
-        basename={routerBasename}
-        future={routerFutureFlags}
-      >
+      <BrowserRouter basename={routerBasename}>
         {authRoutes}
         {appRoutes}
       </BrowserRouter>
@@ -182,27 +193,7 @@ function App({
   );
 }
 
-App.propTypes = {
-  config: PropTypes.oneOfType([
-    PropTypes.func,
-    PropTypes.shape({
-      routerBasename: PropTypes.string,
-      oidc: PropTypes.array,
-      whiteLabeling: PropTypes.object,
-      extensions: PropTypes.array,
-      showLoadingIndicator: PropTypes.bool,
-      showStudyList: PropTypes.bool,
-      modes: PropTypes.array,
-      dataSources: PropTypes.array,
-    }),
-  ]),
-  /* Extensions that are "bundled" or "baked-in" to the application.
-   * These would be provided at build time as part of they entry point. */
-  defaultExtensions: PropTypes.array,
-  /* Modes that are "bundled" or "baked-in" to the application.
-   * These would be provided at build time as part of they entry point. */
-  defaultModes: PropTypes.array,
-};
+
 
 export default App;
 

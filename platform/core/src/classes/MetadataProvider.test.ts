@@ -1,4 +1,5 @@
 import metadataProvider from './MetadataProvider';
+import DicomMetadataStore from '../services/DicomMetadataStore';
 
 beforeEach(() => {
   (
@@ -77,6 +78,52 @@ describe('MetadataProvider', () => {
       SeriesInstanceUID: 'series-frame',
       SOPInstanceUID: 'sop-frame',
       frameNumber: '3',
+    });
+  });
+
+  // The user experience must have this: the frames of a US or XA cine with no
+  // position stay distinct, so an RTSTRUCT contour shows on its own frame (#5811).
+  it('gives [0, 0, frameNumber] to a frame of a multi-frame image with no position', () => {
+    const imageId = 'blob:http://localhost/cine-no-position';
+    const instance = { NumberOfFrames: 3, Modality: 'US' };
+    jest.spyOn(DicomMetadataStore, 'getInstance').mockReturnValue(instance);
+    metadataProvider.addImageIdToUIDs(imageId, {
+      StudyInstanceUID: 'study-cine',
+      SeriesInstanceUID: 'series-cine',
+      SOPInstanceUID: 'sop-cine',
+      frameNumber: '2',
+    });
+
+    expect(metadataProvider.get('imagePlaneModule', imageId).imagePositionPatient).toEqual([
+      0, 0, 2,
+    ]);
+  });
+
+  describe('the module a UID belongs to', () => {
+    const instance = {
+      SOPInstanceUID: 'sop-general-image',
+      SOPClassUID: '1.2.840.10008.5.1.4.1.1.88.33',
+      InstanceNumber: '2',
+    };
+
+    it('gives the instance number, and no SOP Class UID, for the General Image module', () => {
+      // SOPClassUID is not in the General Image module, so this provider must
+      // not answer it here. A consumer that reads the pair of UIDs off this
+      // module reads the wrong module.
+      const generalImage = metadataProvider.getTagFromInstance('generalImageModule', instance);
+
+      expect(generalImage).toMatchObject({
+        sopInstanceUID: 'sop-general-image',
+        instanceNumber: 2,
+      });
+      expect(generalImage.sopClassUID).toBeUndefined();
+    });
+
+    it('gives both UIDs for the SOP Common module', () => {
+      expect(metadataProvider.getTagFromInstance('sopCommonModule', instance)).toEqual({
+        sopClassUID: '1.2.840.10008.5.1.4.1.1.88.33',
+        sopInstanceUID: 'sop-general-image',
+      });
     });
   });
 });
