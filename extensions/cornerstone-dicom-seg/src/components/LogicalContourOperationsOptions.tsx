@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRunCommand, useSystem } from '@ohif/core';
 import { useActiveViewportSegmentationRepresentations } from '@ohif/extension-cornerstone';
 import {
@@ -21,6 +21,7 @@ import { Icons } from '@ohif/ui-next';
 import { contourSegmentation } from '@cornerstonejs/tools/utilities';
 import { useTranslation } from 'react-i18next';
 import { Segment } from '@cornerstonejs/tools/types';
+import { hasOperandSegments } from '../utils/logicalContourOperation';
 
 const { LogicalOperation } = contourSegmentation;
 const options = [
@@ -112,6 +113,8 @@ function LogicalContourOperationOptions() {
       )
     : 1;
 
+  const segmentationId = activeRepresentation?.segmentation?.segmentationId;
+
   const activeSegment = segments.find(segment => segment.active);
 
   const activeSegmentIndex = activeSegment?.segmentIndex || 0;
@@ -131,13 +134,21 @@ function LogicalContourOperationOptions() {
   }, [nextSegmentIndex]);
 
   const runCommand = useRunCommand();
+  const canApplyOperation = hasOperandSegments(
+    segmentA,
+    segmentB,
+    segments.map(segment => segment.segmentIndex)
+  );
 
-  const applyLogicalContourOperation = useCallback(() => {
+  const applyLogicalContourOperation = () => {
+    if (!canApplyOperation) {
+      return;
+    }
     let resultSegmentIndex = segmentA;
     if (createNewSegment) {
       resultSegmentIndex = nextSegmentIndex.toString();
       runCommand('addSegment', {
-        segmentationId: activeRepresentation.segmentation.segmentationId,
+        segmentationId,
         config: {
           label: newSegmentName,
           segmentIndex: nextSegmentIndex,
@@ -146,29 +157,20 @@ function LogicalContourOperationOptions() {
     }
     runCommand('applyLogicalContourOperation', {
       segmentAInfo: {
-        segmentationId: activeRepresentation.segmentation.segmentationId,
+        segmentationId,
         segmentIndex: parseInt(segmentA),
       },
       segmentBInfo: {
-        segmentationId: activeRepresentation.segmentation.segmentationId,
+        segmentationId,
         segmentIndex: parseInt(segmentB),
       },
       resultSegmentInfo: {
-        segmentationId: activeRepresentation.segmentation.segmentationId,
+        segmentationId,
         segmentIndex: parseInt(resultSegmentIndex),
       },
       logicalOperation: operation.logicalOperation,
     });
-  }, [
-    activeRepresentation?.segmentation?.segmentationId,
-    createNewSegment,
-    newSegmentName,
-    nextSegmentIndex,
-    operation.logicalOperation,
-    runCommand,
-    segmentA,
-    segmentB,
-  ]);
+  };
 
   return (
     <div className="flex w-[245px] flex-col gap-4">
@@ -214,6 +216,7 @@ function LogicalContourOperationOptions() {
           data-cy="apply-logical-contour-operation"
           className="border-primary/60 grow border"
           variant="ghost"
+          disabled={!canApplyOperation}
           onClick={() => {
             applyLogicalContourOperation();
           }}
