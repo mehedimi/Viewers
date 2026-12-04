@@ -5,6 +5,11 @@ window.config = () => {
   const id = pathParts[1] || 'default';
   const server = window.location.origin + '/dicomweb/' + id;
 
+  // STOW-RS (e.g. saving spine labels as DICOM SR) goes to the store root,
+  // which is not exam-scoped. Without this the store request would go to
+  // /dicomweb/<exam id>/studies, which is not served.
+  const stowServer = window.location.origin + '/dicomweb';
+
   const routerBasename = pathParts.join('/')
 
   // Rebrand the browser tab
@@ -80,6 +85,7 @@ window.config = () => {
           // wadoUriRoot is deliberately omitted here
           qidoRoot: server,
           wadoRoot: server,
+          stowRoot: stowServer,
           qidoSupportsIncludeField: true,
           imageRendering: 'wadors',
           thumbnailRendering: 'wadors',
