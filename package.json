@@ -71,6 +71,8 @@
     "compiler:coverage:ci": "node scripts/reactCompilerBudget.mjs"
   },
   "dependencies": {
+    "@mehedimi/extension-spine-label": "link:../spine-label/packages/extension-spine-label",
+    "@mehedimi/mode-spine-label": "link:../spine-label/packages/mode-spine-label",
     "execa": "8.0.1"
   },
   "devDependencies": {
