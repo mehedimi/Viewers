@@ -8,6 +8,7 @@ import writePluginImportsFile from './platform/app/.rspack/writePluginImportsFil
 // (.rspack/rspack.base.js) so the two pipelines resolve identically.
 import resolveConfig from './.rspack/resolveConfig';
 import optionalSplitRulesCopyPattern from './platform/app/.rspack/optionalSplitRulesCopyPattern';
+import GzipAssetsPlugin from './platform/app/.rspack/GzipAssetsPlugin';
 import fs from 'fs';
 import type { IncomingMessage, ServerResponse } from 'http';
 import serveStatic from 'serve-static';
@@ -321,8 +322,10 @@ export default defineConfig(({ env }) => {
             }
           : {}),
         // No service worker: cloud ships without one (src/service-worker.js and
-        // public/init-service-worker.js are removed on this branch).
-        plugins: [],
+        // public/init-service-worker.js are removed on this branch). Production
+        // instead pre-compresses text assets so the static host can serve .gz
+        // directly.
+        plugins: isProd ? [new GzipAssetsPlugin()] : [],
         watchOptions: {
           ignored: WATCH_IGNORED,
           followSymlinks: true,

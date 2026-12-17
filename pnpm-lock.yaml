@@ -257,6 +257,12 @@ importers:
 
   .:
     dependencies:
+      '@mehedimi/extension-spine-label':
+        specifier: link:../spine-label/packages/extension-spine-label
+        version: link:../spine-label/packages/extension-spine-label
+      '@mehedimi/mode-spine-label':
+        specifier: link:../spine-label/packages/mode-spine-label
+        version: link:../spine-label/packages/mode-spine-label
       execa:
         specifier: 8.0.1
         version: 8.0.1
