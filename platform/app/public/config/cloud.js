@@ -12,6 +12,13 @@ window.config = () => {
 
   const routerBasename = pathParts.join('/')
 
+  // @ohif/mode-longitudinal is the package behind the `viewer` route. Spine
+  // labelling is added to it below, so the viewer link carries the Spine Label
+  // tool, its right-hand panel and the tool on the default + MPR tool groups.
+  const viewerMode = '@ohif/mode-longitudinal';
+  const spineLabelPanel = '@mehedimi/extension-spine-label.panelModule.panelSpineLabels';
+  const spineLabelTool = { toolName: 'VertebraLabel' };
+
   // Rebrand the browser tab
   document.title = 'Cloud Viewer';
 
@@ -96,9 +103,12 @@ window.config = () => {
       },
     ],
     defaultDataSourceName: 'dicomweb',
-    // === ADD YOUR WINDOW LEVEL PRESETS HERE ===
-    customizationService: [
-      {
+    customizationService: {
+      // `global` is applied once at start, after the extensions have
+      // registered their default presets.
+
+      // === ADD YOUR WINDOW LEVEL PRESETS HERE ===
+      global: {
         'cornerstone.windowLevelPresets': {
           $merge: {
             // Presets specifically targeted for CT Scans
@@ -117,6 +127,54 @@ window.config = () => {
           },
         },
       },
-    ],
+
+      // `mode` is applied when the named mode is entered, on top of the
+      // toolbar, panels and tool groups that mode declares itself.
+      mode: {
+        [viewerMode]: {
+          toolbarButtons: { $push: [{ $reference: 'spineLabel.toolbarButton' }] },
+          // A section is replaced as a whole, so this restates the
+          // MeasurementTools section of `cornerstone.toolbarSections` with the
+          // Spine Label button added. Keep it in step with that list.
+          toolbarSections: {
+            $push: [
+              {
+                MeasurementTools: [
+                  'Length',
+                  'Bidirectional',
+                  'ArrowAnnotate',
+                  spineLabelTool.toolName,
+                  'EllipticalROI',
+                  'RectangleROI',
+                  'CircleROI',
+                  'PlanarFreehandROI',
+                  'SplineROI',
+                  'LivewireContour',
+                ],
+              },
+            ],
+          },
+          toolGroupAdditions: {
+            default: { $push: [{ passive: [spineLabelTool] }] },
+            mpr: { $push: [{ passive: [spineLabelTool] }] },
+          },
+          rightPanels: { $push: [spineLabelPanel] },
+        },
+      },
+    },
+    modesConfiguration: {
+      [viewerMode]: {
+        // Open the Spine Labels panel as soon as a vertebra label is placed.
+        activatePanelTriggers: {
+          $push: [
+            {
+              panelId: spineLabelPanel,
+              sourceServiceName: 'spineLabelService',
+              sourceEvents: ['LABEL_ADDED'],
+            },
+          ],
+        },
+      },
+    },
   };
 };
